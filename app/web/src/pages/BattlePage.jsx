@@ -82,7 +82,7 @@ function NewMapModal({ cid, onDone, onClose }) {
 }
 
 /** The map with grid, fog and tokens. Zoom with the buttons / wheel (Ctrl), pan by scrolling or dragging empty map. */
-function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, onSelect, onMove, onFog, fog }) {
+function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, onSelect, onMove, onFog, fog, target, onTarget }) {
   const scroller = useRef(null);
   const board = useRef(null);
   const canvas = useRef(null);
@@ -171,6 +171,17 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
   const tokMove = (e) => { if (drag) { const p = at(e); setDrag({ ...drag, ...p, moved: true }); } };
   const tokUp = () => { if (drag?.moved) onMove(drag.id, drag.x, drag.y); setDrag(null); };
 
+  // The crosshair: where "Place" / "Bring here" put tokens. Drag it, or double-click the map to move it there.
+  const [aim, setAim] = useState(null);
+  const aimDown = (e) => { if (fogTool) return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); setAim(at(e)); };
+  const aimMove = (e) => { if (aim) setAim(at(e)); };
+  const aimUp = () => { if (aim) onTarget(aim); setAim(null); };
+  const aimToView = () => {
+    const el = scroller.current;
+    onTarget({ x: Math.min(1, Math.max(0, (el.scrollLeft + el.clientWidth / 2) / width)), y: Math.min(1, Math.max(0, (el.scrollTop + el.clientHeight / 2) / height)) });
+  };
+  const cross = aim || target;
+
   const zoomBy = (k) => {
     const el = scroller.current;
     const cx = (el.scrollLeft + el.clientWidth / 2) / width, cy = (el.scrollTop + el.clientHeight / 2) / height;
@@ -196,9 +207,11 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
         <button className="small" onClick={() => zoomBy(1 / 1.25)} title="Zoom out">−</button>
         <button className="small" onClick={() => setZoom(1)} title="Fit width">{Math.round(zoom * 100)}%</button>
         <button className="small" onClick={() => zoomBy(1.25)} title="Zoom in">+</button>
+        <button className="small" onClick={aimToView} title="Move the crosshair to the middle of what you see">⌖ Here</button>
       </div>
       <div ref={scroller} className={`battle-scroll ${fogTool ? 'painting' : ''}`}>
-        <div ref={board} className="battle-board" style={{ width, height }} onPointerDown={boardDown} onPointerMove={boardMove} onPointerUp={boardUp} onPointerCancel={boardUp}>
+        <div ref={board} className="battle-board" style={{ width, height }} onPointerDown={boardDown} onPointerMove={boardMove} onPointerUp={boardUp} onPointerCancel={boardUp}
+          onDoubleClick={(e) => { if (!fogTool) onTarget(at(e)); }}>
           <img src={imageUrl(cid, map.id)} alt="" draggable={false} />
           {gridStyle && <div className="battle-layer" style={gridStyle} />}
           <canvas ref={canvas} className="battle-layer battle-fog" style={{ filter: solid ? 'blur(1px)' : 'blur(1.5px)' }} />
@@ -219,6 +232,8 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
               </div>
             );
           })}
+          <div className={`crosshair ${fogTool ? 'off' : ''}`} style={{ left: `${cross.x * 100}%`, top: `${cross.y * 100}%` }}
+            title="Place / Bring here put tokens here. Drag me, or double-click the map." onPointerDown={aimDown} onPointerMove={aimMove} onPointerUp={aimUp} onPointerCancel={aimUp} />
         </div>
       </div>
     </div>
@@ -236,6 +251,7 @@ export default function BattlePage() {
   const [selected, setSelected] = useState(null);
   const [newMap, setNewMap] = useState(false);
   const [localFog, setLocalFog] = useState(null); // fog being painted / saved: wins over polling
+  const [target, setTarget] = useState({ x: 0.5, y: 0.5 }); // the crosshair (yours only)
   const [run, , actErr] = useAction();
   const fogSave = useRef(Promise.resolve());
 
@@ -243,23 +259,21 @@ export default function BattlePage() {
   const map = state?.map;
   const tokens = state?.tokens || [];
   const fog = localFog ?? map?.fog ?? '';
-  useEffect(() => { setLocalFog(null); setSelected(null); }, [map?.id]);
+  useEffect(() => { setLocalFog(null); setSelected(null); setTarget({ x: 0.5, y: 0.5 }); }, [map?.id]);
 
   const B = `/campaigns/${cid}/battle/maps/${map?.id}`;
   const canMove = (t) => dm || t.kind === 'character';
-  const center = () => {
-    const el = document.querySelector('.battle-scroll');
-    const bd = document.querySelector('.battle-board');
-    if (!el || !bd) return { x: 0.5, y: 0.5 };
-    return { x: (el.scrollLeft + el.clientWidth / 2) / bd.clientWidth, y: (el.scrollTop + el.clientHeight / 2) / bd.clientHeight };
-  };
   const move = (id, x, y) => {
     setState((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === id ? { ...t, x, y } : t)) }));
     run(async () => { await api.patch(`${B}/tokens/${id}`, { x, y }); await reload(); });
   };
+  /** Put a token on the crosshair; if others already stand there, line it up next to them. */
   const place = (body) => run(async () => {
-    const c = center();
-    const r = await api.post(`${B}/tokens`, { ...body, x: c.x + (Math.random() - 0.5) * 0.04, y: c.y + (Math.random() - 0.5) * 0.04 });
+    const others = tokens.filter((t) => !(body.character_id && t.character_id === body.character_id) && !(body.field_id && t.field_id === body.field_id));
+    const step = map.grid > 0 ? map.grid / map.width : 1 / 24;
+    let x = target.x;
+    while (others.some((t) => Math.abs(t.x - x) < step * 0.6 && Math.abs(t.y - target.y) < step * 0.6 * (map.width / map.height))) x += step;
+    const r = await api.post(`${B}/tokens`, { ...body, x: Math.min(1, x), y: target.y });
     setSelected(r.id);
     await reload();
   });
@@ -300,7 +314,7 @@ export default function BattlePage() {
       {map && (
         <div className="battle-layout">
           <Board cid={cid} map={map} tokens={tokens} dm={dm} preview={preview} tool={tool} brush={brush} canMove={canMove}
-            selected={selected} onSelect={setSelected} onMove={move} onFog={saveFog} fog={fog} />
+            selected={selected} onSelect={setSelected} onMove={move} onFog={saveFog} fog={fog} target={target} onTarget={setTarget} />
 
           <div className="stack battle-side">
             {dm && (
@@ -358,7 +372,7 @@ export default function BattlePage() {
 
             <div className="card stack" style={{ gap: 6 }}>
               <h3 style={{ margin: 0 }}>Characters</h3>
-              <p className="muted small" style={{ margin: 0 }}>Place and drag any party character, also for a friend without a device.</p>
+              <p className="muted small" style={{ margin: 0 }}>Place and drag any party character, also for a friend without a device. <b>Place</b> / <b>Bring here</b> put them on the ⌖ crosshair: drag it, double-click the map, or press "⌖ Here".</p>
               {(state.characters || []).map((c) => (
                 <div key={c.id} className="row" style={{ flexWrap: 'nowrap' }}>
                   <span className="dot" style={{ background: c.color }} /><span className="grow">{c.name}</span>
