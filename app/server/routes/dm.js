@@ -120,11 +120,17 @@ export function updateFieldMonster(db, user, campaignId, id, b) {
   const data = b.monster && typeof b.monster === 'object' ? JSON.stringify({ ...JSON.parse(row.data || '{}'), ...cleanMonsterPatch(b.monster), edited: true }) : row.data;
   db.prepare('UPDATE field_monsters SET name=?, hp=?, hp_max=?, temp_hp=?, ac=?, initiative=?, conditions=?, notes=?, data=? WHERE id=?')
     .run(f.name, f.hp, f.hp_max, f.temp_hp, f.ac, f.initiative, f.conditions, f.notes, data, row.id);
+  bumpBattles(db, 'field_id = ?', row.id); // its token's HP / name on the battle map
   return { ok: true, hp: f.hp, temp_hp: f.temp_hp };
 }
 
+/** Battle maps showing these monsters must refresh (their polling version goes up). */
+const bumpBattles = (db, where, arg) => db.prepare(`UPDATE battle_maps SET version = version + 1 WHERE id IN (SELECT map_id FROM map_tokens WHERE ${where})`).run(arg);
+
 export function removeFromField(db, user, campaignId, id) {
   requireDm(db, user, campaignId);
+  if (id === 'all') bumpBattles(db, 'field_id IN (SELECT id FROM field_monsters WHERE campaign_id = ?)', Number(campaignId));
+  else bumpBattles(db, 'field_id = ?', Number(id));
   if (id === 'all') db.prepare('DELETE FROM field_monsters WHERE campaign_id = ?').run(Number(campaignId));
   else db.prepare('DELETE FROM field_monsters WHERE id = ? AND campaign_id = ?').run(Number(id), Number(campaignId));
   return { ok: true };

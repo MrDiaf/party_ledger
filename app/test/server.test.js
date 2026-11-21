@@ -288,6 +288,62 @@ test('DM note pictures: DM-only until the note is shared', async () => {
   await alice.del(`/api/campaigns/${partyId}/notes/${note}`);
 });
 
+test('battle map: players move any party character, monsters in fog or hidden never reach players', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const B = `/api/campaigns/${partyId}/battle`;
+  assert.equal((await bob.post(`${B}/maps`, { image: png, width: 960, height: 480 })).status, 403);
+  const mapId = (await alice.post(`${B}/maps`, { name: 'Crypt', image: png, width: 960, height: 480 })).body.id;
+  let dm = (await alice.get(B)).body;
+  assert.equal(dm.map.id, mapId);
+  assert.equal(dm.map.fog_cols * dm.map.fog_rows, dm.map.fog.length);
+  assert.ok(/^1+$/.test(dm.map.fog), 'new maps start fully fogged');
+  assert.equal((await bob.get(B)).body.map.id, mapId, 'the first map is shown to players');
+
+  // A player places a character (theirs or anyone's in the party) and moves it.
+  const tok = (await bob.post(`${B}/maps/${mapId}/tokens`, { character_id: charId, x: 0.2, y: 0.2 })).body.id;
+  assert.equal((await eve.post(`${B}/maps/${mapId}/tokens`, { character_id: charId })).status, 403, 'non-members cannot');
+  assert.equal((await bob.patch(`${B}/maps/${mapId}/tokens/${tok}`, { x: 0.3, y: 0.4 })).status, 200);
+
+  // The DM places a monster; in the fog the players do not get it at all.
+  const field = (await alice.post(`/api/campaigns/${partyId}/field`, { monster: { name: 'Ghoul', hp: 22, ac: 12 } })).body.ids[0];
+  assert.equal((await bob.post(`${B}/maps/${mapId}/tokens`, { field_id: field })).status, 403, 'players cannot place monsters');
+  const mon = (await alice.post(`${B}/maps/${mapId}/tokens`, { field_id: field, x: 0.75, y: 0.75 })).body.id;
+  assert.equal((await bob.patch(`${B}/maps/${mapId}/tokens/${mon}`, { x: 0.1 })).status, 403, 'players cannot move monsters');
+  let seen = (await bob.get(B)).body;
+  assert.deepEqual(seen.tokens.map((t) => t.kind), ['character']);
+  assert.ok(seen.characters.some((c) => c.id === charId));
+  assert.equal(seen.field, undefined);
+  dm = (await alice.get(B)).body;
+  assert.ok(dm.tokens.find((t) => t.id === mon).in_fog);
+
+  // Reveal everything: the monster shows up for players, without HP numbers; hiding it removes it again.
+  await alice.patch(`${B}/maps/${mapId}`, { fog: '0'.repeat(dm.map.fog.length) });
+  seen = (await bob.get(B)).body;
+  const m = seen.tokens.find((t) => t.kind === 'monster');
+  assert.equal(m.label, 'Ghoul');
+  assert.equal(m.hp, undefined);
+  await alice.patch(`${B}/maps/${mapId}/tokens/${mon}`, { hidden: true });
+  assert.ok(!(await bob.get(B)).body.tokens.some((t) => t.kind === 'monster'));
+  assert.equal((await bob.patch(`${B}/maps/${mapId}`, { fog: '0'.repeat(dm.map.fog.length) })).status, 403, 'only the DM paints fog');
+  assert.equal((await alice.patch(`${B}/maps/${mapId}`, { fog: '012' })).status, 400);
+
+  // Polling: same version → unchanged; a second map only reaches players once shown.
+  const v = (await bob.get(B)).body.map.version;
+  assert.equal((await bob.get(`${B}?v=${v}`)).body.unchanged, true);
+  const map2 = (await alice.post(`${B}/maps`, { name: 'Bridge', image: png, width: 100, height: 100, fog: false })).body.id;
+  assert.equal((await bob.get(`${B}/maps/${map2}/image`)).status, 404);
+  assert.equal((await bob.get(B)).body.map.id, mapId);
+  await alice.patch(`${B}/maps/${map2}`, { active: true });
+  assert.equal((await bob.get(B)).body.map.id, map2);
+  assert.equal((await bob.raw(`${B}/maps/${map2}/image`)).status, 200);
+
+  // Removing the monster from the field removes its token.
+  await alice.del(`/api/campaigns/${partyId}/field/${field}`);
+  assert.ok(!(await alice.get(`${B}?map=${mapId}`)).body.tokens.some((t) => t.kind === 'monster'));
+  await alice.del(`${B}/maps/${mapId}`);
+  await alice.del(`${B}/maps/${map2}`);
+});
+
 test('resource actions go through rules and land in history', async () => {
   let r = await bob.post(`/api/characters/${charId}/action`, { type: 'temp_hp', amount: 5 });
   r = await bob.post(`/api/characters/${charId}/action`, { type: 'damage', amount: 8 });

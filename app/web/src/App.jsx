@@ -17,6 +17,7 @@ import ImportPage from './pages/ImportPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
 import MonstersPage from './pages/MonstersPage.jsx';
 import NotesPage from './pages/NotesPage.jsx';
+import BattlePage from './pages/BattlePage.jsx';
 import MapsPage from './pages/MapsPage.jsx';
 import AiPanel from './components/AiPanel.jsx';
 
@@ -69,6 +70,7 @@ export default function App() {
             <NavLink to="/treasury">💰 Treasury</NavLink>
             <NavLink to="/logs">📖 Session logs</NavLink>
             <NavLink to="/maps">🗺️ Maps</NavLink>
+            <NavLink to="/battle">⚔️ Battle map</NavLink>
             <NavLink to="/party">🛡️ Party</NavLink>
             {campaign?.role !== 'dm' && campaign && <NavLink to="/notes">📣 Announcements</NavLink>}
             {campaign?.role === 'dm' && <>
@@ -110,6 +112,7 @@ export default function App() {
             <Route path="/monsters" element={<MonstersPage />} />
             <Route path="/notes" element={<NotesPage />} />
             <Route path="/maps" element={<MapsPage />} />
+            <Route path="/battle" element={<BattlePage />} />
             <Route path="/maps/:id" element={<MapsPage />} />
             <Route path="/notes/:id" element={<NotesPage />} />
             <Route path="*" element={<Navigate to="/" />} />

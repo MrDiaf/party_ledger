@@ -164,6 +164,35 @@ CREATE TABLE IF NOT EXISTS party_maps (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS battle_maps (
+  id INTEGER PRIMARY KEY,
+  campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  grid REAL NOT NULL DEFAULT 0,
+  fog TEXT NOT NULL DEFAULT '',
+  fog_cols INTEGER NOT NULL DEFAULT 0,
+  fog_rows INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS map_tokens (
+  id INTEGER PRIMARY KEY,
+  map_id INTEGER NOT NULL REFERENCES battle_maps(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  character_id INTEGER REFERENCES characters(id) ON DELETE CASCADE,
+  field_id INTEGER REFERENCES field_monsters(id) ON DELETE CASCADE,
+  x REAL NOT NULL DEFAULT 0.5,
+  y REAL NOT NULL DEFAULT 0.5,
+  size REAL NOT NULL DEFAULT 1,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS characters (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -427,3 +427,35 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .zoom-controls span { color: var(--muted); padding: 0 4px; min-width: 42px; text-align: center; }
 .map-notes { max-height: 35vh; overflow-y: auto; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-2); border-top: 1px solid var(--line); }
 @media (max-width: 760px) { .map-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+
+/* ---- Battle map ---- */
+.battle-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.battle-side { position: sticky; top: 12px; }
+.battle-wrap { position: relative; }
+.battle-zoom { position: absolute; z-index: 5; top: 8px; right: 8px; display: flex; gap: 4px; }
+.battle-zoom button { background: rgba(20, 16, 12, .85); }
+.battle-scroll { height: calc(100vh - 150px); min-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #0b0907; }
+.battle-scroll.painting { cursor: crosshair; }
+.battle-board { position: relative; user-select: none; touch-action: none; }
+.battle-scroll:not(.painting) .battle-board { touch-action: pan-x pan-y; }
+.battle-board > img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.battle-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.battle-fog { image-rendering: auto; }
+.battle-brush-hint { display: none; }
+.token { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 3px solid var(--red); background: #2a211a; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, .6); touch-action: none; }
+.token.character { border-color: var(--gold); }
+.token.movable { cursor: grab; }
+.token.movable:active { cursor: grabbing; }
+.token.selected { outline: 3px solid #fff; outline-offset: 2px; z-index: 3; }
+.token img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.token span { pointer-events: none; text-shadow: 0 1px 2px #000; }
+.token.down { filter: grayscale(1) brightness(.6); }
+.token i { position: absolute; font-style: normal; font-size: 70%; }
+.token.veiled { opacity: .55; border-style: dashed; }
+.token b { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--green); }
+@media (max-width: 900px) {
+  .battle-layout { grid-template-columns: 1fr; }
+  .battle-side { position: static; }
+  .battle-scroll { height: 65vh; }
+}
