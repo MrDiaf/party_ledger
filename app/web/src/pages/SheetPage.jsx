@@ -4,7 +4,7 @@ import { api, loadRules, resizeImage } from '../api.js';
 import { Modal, ErrorBox, ListInput, useAction, useApp, useLoad } from '../components/ui.jsx';
 import { ABILITIES, ABILITY_NAMES, SKILLS, derived as derive, signed, normalizeCharacter, suggestedSlots, suggestedResources } from '../../../shared/rules.js';
 import { applyLevel, suggestedAc, syncSubclasses } from '../lib/character.js';
-import { armorClass } from '../../../shared/items.js';
+import { armorClass, stealthDisadvantage } from '../../../shared/items.js';
 import PlayTab from '../components/PlayTab.jsx';
 import HistoryTab from '../components/HistoryTab.jsx';
 import ListEditor from '../components/ListEditor.jsx';
@@ -82,6 +82,7 @@ export function StatsTab({ data, edit, ro, x, srd }) {
   const [openSkill, setOpenSkill] = useState(null);
   const skillDesc = (n) => srd?.skills.find((k) => k.name === n)?.desc;
   const ac = srd ? armorClass(data, srd) : null;
+  const stealthDis = srd ? stealthDisadvantage(data, srd) : null;
   return (
     <div className="stack">
       <IdentityCard data={data} edit={edit} ro={ro} srd={srd} />
@@ -114,7 +115,7 @@ export function StatsTab({ data, edit, ro, x, srd }) {
                   set('skills', next);
                 }}>{data.skills[s] === 'expert' ? '★' : ''}</button>
                 <strong>{signed(x.skills[s])}</strong>
-                <button className="skill-name" onClick={() => setOpenSkill(openSkill === s ? null : s)}>{s} <span className="muted small">{a}</span>{data.skills[s] && <span className="badge gold" style={{ marginLeft: 6 }}>{data.skills[s] === 'expert' ? 'expertise' : 'proficient'}</span>}</button>
+                <button className="skill-name" onClick={() => setOpenSkill(openSkill === s ? null : s)}>{s} <span className="muted small">{a}</span>{data.skills[s] && <span className="badge gold" style={{ marginLeft: 6 }}>{data.skills[s] === 'expert' ? 'expertise' : 'proficient'}</span>}{s === 'Stealth' && stealthDis && <span className="badge red" style={{ marginLeft: 6 }} title={`Your ${stealthDis} gives disadvantage on Stealth checks`}>disadvantage ({stealthDis})</span>}</button>
               </div>
               {openSkill === s && <div className="skill-info small">{skillDesc(s) || 'No description.'}<div className="muted" style={{ marginTop: 4 }}>{ABILITY_NAMES[a]} modifier {signed(x.mods[a])}{data.skills[s] ? ` + proficiency ${data.skills[s] === 'expert' ? `×2 (${signed(x.pb * 2)})` : signed(x.pb)}` : ''} = {signed(x.skills[s])}</div></div>}
             </div>

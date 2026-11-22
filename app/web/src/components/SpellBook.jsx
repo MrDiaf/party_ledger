@@ -138,7 +138,9 @@ export function SpellLibrary({ srd, data, onAdd, onClose }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
   const [picked, setPicked] = useState([]);
+  const [custom, setCustom] = useState(''); // a typed spell name: "Add" takes it too (phones rarely press Enter)
   const have = new Set(data.spells.map((s) => s.name.toLowerCase()));
+  const toAdd = [...picked, ...(custom.trim() && !picked.includes(custom.trim()) ? [custom.trim()] : [])];
   const cap = maxSpellLevel(data);
   // your patron's expanded spells count as your class's list
   const expanded = new Set(data.classes.flatMap((c) => {
@@ -166,10 +168,11 @@ export function SpellLibrary({ srd, data, onAdd, onClose }) {
           {!shown.length && <div className="muted small">No spells match.</div>}
         </div>
         <div className="row between">
-          <span className="muted small">{picked.length ? `Selected: ${picked.join(', ')}` : 'Tap a spell to read it, then add it. Dimmed = already known or above your slot level (still allowed).'}</span>
+          <span className="muted small">{toAdd.length ? `Selected: ${toAdd.join(', ')}` : 'Tap a spell to read it, then add it. Dimmed = already known or above your slot level (still allowed).'}</span>
           <div className="row">
-            <input placeholder="Custom spell name…" style={{ width: 180 }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target.value.trim()) { setPicked((p) => [...p, e.target.value.trim()]); e.target.value = ''; } }} />
-            <button className="primary" disabled={!picked.length} onClick={() => { onAdd(picked); onClose(); }}>Add {picked.length || ''}</button>
+            <input placeholder="Custom spell name…" style={{ width: 180 }} value={custom} onChange={(e) => setCustom(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && custom.trim()) { setPicked((p) => (p.includes(custom.trim()) ? p : [...p, custom.trim()])); setCustom(''); } }} />
+            <button className="primary" disabled={!toAdd.length} onClick={() => { onAdd(toAdd); onClose(); }}>Add {toAdd.length || ''}</button>
           </div>
         </div>
       </div>

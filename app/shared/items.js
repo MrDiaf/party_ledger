@@ -20,7 +20,7 @@ const CONSUMABLES = new Set(['acid-vial', 'alchemists-fire-flask', 'antitoxin-vi
 export const groupKind = (it) => (it?.kind === 'Gear' && CONSUMABLES.has(it.index) ? 'Consumable' : it?.kind || 'Custom');
 
 /** Item-model fields an entry may carry besides name/qty/notes (catalog link + custom-item stats). */
-const ITEM_KEYS = { index: 'str', category: 'str', weapon_type: 'str', damage: 'str', damage_type: 'str', range: 'str', versatile: 'str', armor_type: 'str', ac_base: 'num', weight: 'num', properties: 'list' };
+const ITEM_KEYS = { index: 'str', category: 'str', weapon_type: 'str', damage: 'str', damage_type: 'str', range: 'str', versatile: 'str', armor_type: 'str', ac_base: 'num', weight: 'num', properties: 'list', stealth_dis: 'bool' };
 /** Keep only known item fields with sane types (used by the treasury so it stores the same item model). */
 export function cleanItemFields(b) {
   const out = {};
@@ -30,6 +30,7 @@ export function cleanItemFields(b) {
     if (t === 'str') out[k] = String(v).slice(0, 120);
     else if (t === 'num' && Number.isFinite(Number(v))) out[k] = Number(v);
     else if (t === 'list' && Array.isArray(v)) out[k] = v.map((x) => String(x).slice(0, 40)).slice(0, 20);
+    else if (t === 'bool') out[k] = !!v;
   }
   return out;
 }
@@ -55,6 +56,8 @@ export function itemOf(srd, e) {
     it.sub = ARMOR_TYPES.includes(e.armor_type) ? e.armor_type : 'Light armor';
     const base = num(e.ac_base);
     if (base != null) it.ac = { base, dex: it.sub !== 'Heavy armor', max_dex: it.sub === 'Medium armor' ? 2 : null };
+    // Heavy armor imposes Stealth disadvantage unless the DM says otherwise; lighter armor only when ticked.
+    it.stealth_dis = e.stealth_dis ?? it.sub === 'Heavy armor';
   }
   if (kind === 'Shield') it.ac = { base: num(e.ac_base) ?? 2, dex: false, max_dex: null };
   return it;
@@ -148,6 +151,12 @@ export function armorClass(data, srd) {
   if (cls.includes('barbarian')) return { ac: 10 + m('dex') + m('con') + shield, source: `Unarmored Defense${shield ? ' + shield' : ''}` };
   if (cls.includes('monk') && !shield) return { ac: 10 + m('dex') + m('wis'), source: 'Unarmored Defense' };
   return { ac: 10 + m('dex') + shield, source: `unarmored${shield ? ' + shield' : ''}` };
+}
+
+/** The worn armor (name) that gives disadvantage on Dexterity (Stealth) checks, or null. */
+export function stealthDisadvantage(data, srd) {
+  const armor = (data.equipment || []).filter((e) => e.equipped).map((e) => ({ e, it: itemOf(srd, e) })).find(({ it }) => it?.kind === 'Armor' && it.stealth_dis);
+  return armor ? armor.e.name || armor.it.name : null;
 }
 
 /** Total carried weight (lb) of inventory entries, using catalog weights or an entry's own `weight`. */

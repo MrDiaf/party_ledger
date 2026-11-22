@@ -71,6 +71,7 @@ function CustomItemFields({ e, srd, onPatch }) {
           <div><label>Armor type</label><select value={armorType} onChange={(ev) => onPatch({ armor_type: ev.target.value })}>{ARMOR_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
           <div><label>Base AC <span className="muted small">{ARMOR_HINT[armorType]}</span></label>
             <input type="number" inputMode="numeric" placeholder="11" value={e.ac_base ?? ''} onChange={(ev) => onPatch({ ac_base: ev.target.value === '' ? null : Number(ev.target.value) })} /></div>
+          <label className="inline small"><input type="checkbox" checked={e.stealth_dis ?? armorType === 'Heavy armor'} onChange={(ev) => onPatch({ stealth_dis: ev.target.checked })} /> Disadvantage on Stealth</label>
         </div>
       )}
       {kind === 'Shield' && (

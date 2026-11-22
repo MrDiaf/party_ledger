@@ -88,6 +88,22 @@ const PHB_SUBCLASS_DETAIL = {
       14: [{ name: 'Create Thrall', desc: 'As an action, touch an incapacitated humanoid: it is charmed by you until a remove curse ends it, the charm is ended, or you use this feature again. You can talk to it telepathically while you are on the same plane.' }],
     },
   },
+  // Xanathar's Guide to Everything (not PHB): asked for by the table. Summarised in our own words.
+  'the-hexblade': {
+    source: "Xanathar's Guide",
+    desc: 'Your patron is a mysterious entity from the Shadowfell, the will behind sentient cursed weapons such as Blackrazor. Its gifts make you a fearsome warrior with a blade.',
+    spell_mode: 'expanded',
+    spells: [[1, 'Shield'], [1, 'Wrathful Smite'], [3, 'Blur'], [3, 'Branding Smite'], [5, 'Blink'], [5, 'Elemental Weapon'], [7, 'Phantasmal Killer'], [7, 'Staggering Smite'], [9, 'Banishing Smite'], [9, 'Cone of Cold']],
+    levels: {
+      1: [
+        { name: "Hexblade's Curse", desc: 'As a bonus action, curse a creature you can see within 30 feet for 1 minute (it ends early if the target dies, you die or you are incapacitated). Against the cursed target: add your proficiency bonus to damage rolls, your attack rolls score a critical hit on a 19 or 20, and when it dies you regain hit points equal to your warlock level + your Charisma modifier (minimum 1). Once per short or long rest.' },
+        { name: 'Hex Warrior', desc: 'You gain proficiency with medium armor, shields and martial weapons. After a long rest, touch one weapon you are proficient with that lacks the two-handed property: you can use your Charisma modifier instead of Strength or Dexterity for its attack and damage rolls until your next long rest. With Pact of the Blade, this also applies to every pact weapon you conjure, two-handed or not.' },
+      ],
+      6: [{ name: 'Accursed Specter', desc: 'When you slay a humanoid, you can raise its spirit as a specter that obeys your commands (it acts on your initiative). It gains temporary hit points equal to half your warlock level and adds your Charisma modifier (minimum 0) to its attack rolls. It stays until the end of your next long rest. Once per long rest.' }],
+      10: [{ name: 'Armor of Hexes', desc: 'If the target of your Hexblade\'s Curse hits you with an attack roll, you can use your reaction to roll a d6. On a 4 or higher, the attack misses instead, whatever its roll.' }],
+      14: [{ name: 'Master of Hexes', desc: "When the creature cursed by your Hexblade's Curse dies, you can move the curse to a different creature you can see within 30 feet (no hit points regained from the first creature's death). You do not need to have the curse available to do so." }],
+    },
+  },
 };
 
 // PHB 2014 subclasses that are not in the SRD (name only — details live in the PHB / rules search).
@@ -96,7 +112,7 @@ const PHB_SUBCLASSES = {
   cleric: ['Knowledge Domain', 'Light Domain', 'Nature Domain', 'Tempest Domain', 'Trickery Domain', 'War Domain'],
   druid: ['Circle of the Moon'], fighter: ['Battle Master', 'Eldritch Knight'], monk: ['Way of Shadow', 'Way of the Four Elements'],
   paladin: ['Oath of the Ancients', 'Oath of Vengeance'], ranger: ['Beast Master'], rogue: ['Assassin', 'Arcane Trickster'],
-  sorcerer: ['Wild Magic'], warlock: ['The Archfey', 'The Great Old One'],
+  sorcerer: ['Wild Magic'], warlock: ['The Archfey', 'The Great Old One', 'The Hexblade'],
   wizard: ['School of Abjuration', 'School of Conjuration', 'School of Divination', 'School of Enchantment', 'School of Illusion', 'School of Necromancy', 'School of Transmutation'],
 };
 const ASI_LEVELS = { fighter: [4, 6, 8, 12, 14, 16, 19], rogue: [4, 8, 10, 12, 16, 19] };
@@ -150,7 +166,7 @@ const classes = Classes.map((c) => {
       const index = name.toLowerCase().replace(/[^a-z]+/g, '-');
       const x = PHB_SUBCLASS_DETAIL[index];
       return x
-        ? { index, name, desc: x.desc, levels: x.levels, spells: x.spells.map(([level, n]) => ({ level, name: n })), spell_mode: x.spell_mode, phb: true }
+        ? { index, name, desc: x.desc, levels: x.levels, spells: x.spells.map(([level, n]) => ({ level, name: n })), spell_mode: x.spell_mode, phb: true, ...(x.source ? { source: x.source } : {}) }
         : { index, name, desc: 'PHB subclass — see the Player\'s Handbook for features.', levels: {}, phb: true };
     })],
     multiclass_prereq: (c.multi_classing.prerequisites || []).map((p) => ({ ability: p.ability_score.index, min: p.minimum_score })),

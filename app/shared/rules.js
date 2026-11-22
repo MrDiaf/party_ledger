@@ -102,6 +102,7 @@ export function suggestedResources(data, srd) {
       case 'paladin': add('Lay on Hands (HP pool)', 5 * L, 'long'); add('Divine Sense', 1 + m.cha, 'long'); if (L >= 3) add('Channel Divinity', 1, 'short'); break;
       case 'sorcerer': if (L >= 2) add('Sorcery Points', k.sorcery_points || L, 'long'); break;
       case 'wizard': add('Arcane Recovery', 1, 'long'); break;
+      case 'warlock': if (c.subclass === 'the-hexblade') { add("Hexblade's Curse", 1, 'short'); if (L >= 6) add('Accursed Specter', 1, 'long'); } break;
       default: break;
     }
   }

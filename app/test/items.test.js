@@ -151,3 +151,25 @@ test('subclass spells: patron expanded list, always-prepared domain spells, PHB 
   assert.deepEqual(r.added, ['Fey Presence']);
   assert.deepEqual(syncSubclasses(srd, r.data).added, [], 'idempotent');
 });
+
+test('Stealth disadvantage from worn armor (catalog flag, heavy custom armor, opt-in for others)', async () => {
+  const { stealthDisadvantage } = await import('../shared/items.js');
+  const base = { equipment: [] };
+  assert.equal(stealthDisadvantage(base, srd), null);
+  assert.equal(stealthDisadvantage({ equipment: [{ index: 'chain-mail', name: 'Chain Mail', equipped: true }] }, srd), 'Chain Mail');
+  assert.equal(stealthDisadvantage({ equipment: [{ index: 'chain-mail', name: 'Chain Mail', equipped: false }] }, srd), null, 'only when worn');
+  assert.equal(stealthDisadvantage({ equipment: [{ index: 'leather-armor', name: 'Leather Armor', equipped: true }] }, srd), null);
+  assert.equal(stealthDisadvantage({ equipment: [{ name: 'Dwarven Plate', category: 'Armor', armor_type: 'Heavy armor', ac_base: 18, equipped: true }] }, srd), 'Dwarven Plate');
+  assert.equal(stealthDisadvantage({ equipment: [{ name: 'Mithral Plate', category: 'Armor', armor_type: 'Heavy armor', ac_base: 18, stealth_dis: false, equipped: true }] }, srd), null);
+});
+
+test('Hexblade patron: features, expanded spells and its curse as a resource', async () => {
+  const { suggestedResources } = await import('../shared/rules.js');
+  const hb = srd.classes.find((c) => c.index === 'warlock').subclasses.find((s) => s.index === 'the-hexblade');
+  assert.deepEqual(hb.levels[1].map((f) => f.name), ["Hexblade's Curse", 'Hex Warrior']);
+  assert.equal(hb.spell_mode, 'expanded');
+  assert.ok(hb.spells.some((s) => s.name === 'Shield' && s.level === 1));
+  const res = (level) => suggestedResources({ abilities: { cha: 16 }, classes: [{ index: 'warlock', subclass: 'the-hexblade', level }] }, srd).map((r) => r.name);
+  assert.deepEqual(res(1), ["Hexblade's Curse"]);
+  assert.deepEqual(res(6), ["Hexblade's Curse", 'Accursed Specter']);
+});
