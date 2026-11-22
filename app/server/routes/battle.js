@@ -71,13 +71,18 @@ export function getBattle(db, user, campaignId, { map: wanted, v } = {}) {
       });
     }
   }
+  // Drawings and text: players get neither DM-only marks nor marks hidden under fog (text there could give it away).
+  const marks = db.prepare('SELECT id, kind, color, size, points, text, x, y, dm_only, author_id FROM map_marks WHERE map_id = ? ORDER BY id').all(map.id)
+    .map((k) => ({ ...k, points: JSON.parse(k.points), dm_only: !!k.dm_only, mine: k.author_id === user.id }))
+    .filter((k) => dm || (!k.dm_only && (k.kind === 'text' ? !fogged(map, k.x, k.y) : k.points.some(([px, py]) => !fogged(map, px, py)))))
+    .map(({ author_id, ...k }) => k);
   const characters = db.prepare(
     `SELECT c.id, c.name, c.data, u.color FROM characters c JOIN users u ON u.id = c.user_id
      WHERE c.campaign_id = ? AND c.archived_at IS NULL ORDER BY c.name`
   ).all(cid).map((c) => { let portrait = false; try { portrait = !!JSON.parse(c.data).portrait; } catch { /* */ } return { id: c.id, name: c.name, color: c.color, portrait }; });
   const field = dm ? db.prepare('SELECT id, name, hp, hp_max, data FROM field_monsters WHERE campaign_id = ? ORDER BY sort, id').all(cid)
     .map((f) => ({ id: f.id, name: f.name, hp: f.hp, hp_max: f.hp_max, size: JSON.parse(f.data || '{}').size || 'Medium' })) : undefined;
-  return { role, maps, map: { ...map, active: !!map.active }, tokens, characters, field };
+  return { role, maps, map: { ...map, active: !!map.active }, tokens, marks, characters, field };
 }
 
 export function createBattleMap(db, user, campaignId, b) {
@@ -186,6 +191,46 @@ export function removeToken(db, user, campaignId, mapId, tokenId) {
   return { ok: true };
 }
 
+const COLOR = /^#[0-9a-f]{6}$/i;
+/** Draw a line ({ kind: 'line', points: [[x, y]…] }) or write a label ({ kind: 'text', text, x, y }) on the map. */
+export function addMark(db, user, campaignId, mapId, b) {
+  const role = requireMember(db, user, campaignId);
+  const m = getMap(db, campaignId, mapId);
+  if (role !== 'dm' && !m.active) throw new HttpError(404, 'Battle map not found');
+  const color = COLOR.test(b.color || '') ? b.color : '#ff5252';
+  const size = Math.max(0.25, Math.min(8, Number(b.size) || 1));
+  const dmOnly = role === 'dm' && b.dm_only ? 1 : 0;
+  let id;
+  if (b.kind === 'line') {
+    const pts = (Array.isArray(b.points) ? b.points : []).slice(0, 2000).map((p) => [Math.round(clamp01(p?.[0]) * 1e4) / 1e4, Math.round(clamp01(p?.[1]) * 1e4) / 1e4]);
+    if (pts.length < 2) throw new HttpError(400, 'A line needs at least two points');
+    id = db.prepare("INSERT INTO map_marks(map_id, kind, color, size, points, dm_only, author_id) VALUES(?, 'line', ?, ?, ?, ?, ?)").run(m.id, color, size, JSON.stringify(pts), dmOnly, user.id).lastInsertRowid;
+  } else if (b.kind === 'text') {
+    const text = str(b.text, 200).trim();
+    if (!text) throw new HttpError(400, 'Write something');
+    id = db.prepare("INSERT INTO map_marks(map_id, kind, color, size, text, x, y, dm_only, author_id) VALUES(?, 'text', ?, ?, ?, ?, ?, ?, ?)").run(m.id, color, size, text, clamp01(b.x), clamp01(b.y), dmOnly, user.id).lastInsertRowid;
+  } else throw new HttpError(400, 'Unknown mark');
+  bump(db, m.id);
+  return { id: Number(id) };
+}
+
+/** Erase one mark (players: their own) or, for the DM, all of them (`id` = 'all'). */
+export function removeMark(db, user, campaignId, mapId, markId) {
+  const role = requireMember(db, user, campaignId);
+  const m = getMap(db, campaignId, mapId);
+  if (markId === 'all') {
+    if (role !== 'dm') throw new HttpError(403, 'Only the DM can clear the map');
+    db.prepare('DELETE FROM map_marks WHERE map_id = ?').run(m.id);
+  } else {
+    const k = db.prepare('SELECT id, author_id FROM map_marks WHERE id = ? AND map_id = ?').get(Number(markId), m.id);
+    if (!k) throw new HttpError(404, 'Already gone');
+    if (role !== 'dm' && (k.author_id !== user.id || !m.active)) throw new HttpError(403, 'You can only erase your own drawings');
+    db.prepare('DELETE FROM map_marks WHERE id = ?').run(k.id);
+  }
+  bump(db, m.id);
+  return { ok: true };
+}
+
 export function battleRouter(db) {
   const r = Router();
   r.get('/campaigns/:cid/battle', h((req) => getBattle(db, requireUser(req), req.params.cid, req.query)));
@@ -199,5 +244,7 @@ export function battleRouter(db) {
   r.post('/campaigns/:cid/battle/maps/:id/tokens', h((req) => addToken(db, requireUser(req), req.params.cid, req.params.id, req.body)));
   r.patch('/campaigns/:cid/battle/maps/:id/tokens/:tid', h((req) => updateToken(db, requireUser(req), req.params.cid, req.params.id, req.params.tid, req.body)));
   r.delete('/campaigns/:cid/battle/maps/:id/tokens/:tid', h((req) => removeToken(db, requireUser(req), req.params.cid, req.params.id, req.params.tid)));
+  r.post('/campaigns/:cid/battle/maps/:id/marks', h((req) => addMark(db, requireUser(req), req.params.cid, req.params.id, req.body)));
+  r.delete('/campaigns/:cid/battle/maps/:id/marks/:mid', h((req) => removeMark(db, requireUser(req), req.params.cid, req.params.id, req.params.mid)));
   return r;
 }

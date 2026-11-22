@@ -443,7 +443,7 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .battle-fog { image-rendering: auto; }
 .battle-brush-hint { display: none; }
 .token { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 3px solid var(--red); background: #2a211a; color: #fff;
-  display: flex; align-items: center; justify-content: center; font-weight: 700; overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, .6); touch-action: none; }
+  display: flex; align-items: center; justify-content: center; font-weight: 700; overflow: visible; box-shadow: 0 2px 8px rgba(0, 0, 0, .6); touch-action: none; }
 .token.character { border-color: var(--gold); }
 .token.movable { cursor: grab; }
 .token.movable:active { cursor: grabbing; }
@@ -465,3 +465,14 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .crosshair::before { left: 50%; top: -9px; bottom: -9px; width: 2px; transform: translateX(-50%); }
 .crosshair::after { top: 50%; left: -9px; right: -9px; height: 2px; transform: translateY(-50%); }
 .crosshair.off { pointer-events: none; opacity: .4; }
+
+.token img { border-radius: 50%; }
+.token b { border-radius: 0 0 4px 4px; }
+/* Name under the token: on hover, while dragging (also touch) and when selected. */
+.token-name { position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  font-style: normal; font-size: 12px; font-weight: 600; color: #fff; background: rgba(10, 8, 6, .88); border: 1px solid var(--gold-dim);
+  padding: 1px 7px; border-radius: 6px; opacity: 0; transition: opacity .12s; z-index: 6; }
+.token:hover .token-name, .token.dragging .token-name, .token.selected .token-name { opacity: 1; }
+.token:hover, .token.dragging { z-index: 5; }
+.swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+.swatch.on { outline: 2px solid var(--gold); outline-offset: 2px; }

@@ -337,6 +337,25 @@ test('battle map: players move any party character, monsters in fog or hidden ne
   assert.equal((await bob.get(B)).body.map.id, map2);
   assert.equal((await bob.raw(`${B}/maps/${map2}/image`)).status, 200);
 
+  // Drawings and text: everyone can draw; DM-only marks and text under fog never reach players.
+  const M = `${B}/maps/${map2}/marks`;
+  const line = (await bob.post(M, { kind: 'line', color: '#00ff00', points: [[0.1, 0.1], [0.2, 0.2]] })).body.id;
+  const secret = (await alice.post(M, { kind: 'text', text: 'Hidden lever', x: 0.5, y: 0.5, dm_only: true })).body.id;
+  await alice.post(M, { kind: 'text', text: 'Bridge', x: 0.9, y: 0.9 });
+  assert.equal((await bob.post(M, { kind: 'text', text: '' })).status, 400);
+  let marks = (await bob.get(B)).body.marks;
+  assert.deepEqual(marks.map((k) => k.text || k.kind).sort(), ['Bridge', 'line']);
+  assert.ok(marks.find((k) => k.kind === 'line').mine);
+  assert.equal((await alice.get(`${B}?map=${map2}`)).body.marks.length, 3);
+  const b2 = (await alice.get(`${B}?map=${map2}`)).body.map;
+  await alice.patch(`${B}/maps/${map2}`, { fog: '1'.repeat(b2.fog.length) });
+  assert.equal((await bob.get(B)).body.marks.length, 0, 'everything is under fog now');
+  assert.equal((await bob.del(`${M}/${secret}`)).status, 403, "players cannot erase others' marks");
+  assert.equal((await bob.del(`${M}/${line}`)).status, 200);
+  assert.equal((await bob.del(`${M}/all`)).status, 403);
+  await alice.del(`${M}/all`);
+  assert.equal((await alice.get(`${B}?map=${map2}`)).body.marks.length, 0);
+
   // Removing the monster from the field removes its token.
   await alice.del(`/api/campaigns/${partyId}/field/${field}`);
   assert.ok(!(await alice.get(`${B}?map=${mapId}`)).body.tokens.some((t) => t.kind === 'monster'));

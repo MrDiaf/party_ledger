@@ -82,7 +82,7 @@ function NewMapModal({ cid, onDone, onClose }) {
 }
 
 /** The map with grid, fog and tokens. Zoom with the buttons / wheel (Ctrl), pan by scrolling or dragging empty map. */
-function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, onSelect, onMove, onFog, fog, target, onTarget }) {
+function Board({ cid, map, tokens, marks, pen, dm, preview, tool, brush, canMove, selected, onSelect, onMove, onFog, onMark, onErase, fog, target, onTarget }) {
   const scroller = useRef(null);
   const board = useRef(null);
   const canvas = useRef(null);
@@ -136,8 +136,17 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
   };
 
   const fogTool = dm && (tool === 'reveal' || tool === 'cover');
+  const busyTool = tool !== 'move'; // any tool but Move: the map takes the pointer (no panning, no token dragging)
+  const [stroke, setStroke] = useState(null); // the line being drawn
   const boardDown = (e) => {
-    if (fogTool) {
+    if (tool === 'draw') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setStroke([[at(e).x, at(e).y]]);
+    } else if (tool === 'text') {
+      const p = at(e);
+      // after the click, so the prompt does not swallow the pointer-up
+      setTimeout(() => { const t = prompt('Text to write on the map'); if (t?.trim()) onMark({ kind: 'text', text: t.trim(), x: p.x, y: p.y }); }, 0);
+    } else if (fogTool) {
       e.currentTarget.setPointerCapture(e.pointerId);
       painting.current = { fog: fog.split('') };
       paint(e);
@@ -149,19 +158,24 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
     }
   };
   const boardMove = (e) => {
-    if (painting.current) paint(e);
+    if (stroke) {
+      const p = at(e);
+      const [lx, ly] = stroke[stroke.length - 1];
+      if (Math.hypot(p.x - lx, p.y - ly) > 0.002) setStroke([...stroke, [p.x, p.y]]);
+    } else if (painting.current) paint(e);
     else if (pan.current) {
       scroller.current.scrollLeft = pan.current.l - (e.clientX - pan.current.x);
       scroller.current.scrollTop = pan.current.t - (e.clientY - pan.current.y);
     }
   };
   const boardUp = () => {
+    if (stroke) { if (stroke.length > 1) onMark({ kind: 'line', points: stroke }); setStroke(null); }
     if (painting.current) { onFog(painting.current.fog.join(''), true); painting.current = null; }
     pan.current = null;
   };
 
   const tokDown = (t) => (e) => {
-    if (fogTool) return;
+    if (busyTool) return;
     e.stopPropagation();
     onSelect(t.id);
     if (!canMove(t)) return;
@@ -173,7 +187,7 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
 
   // The crosshair: where "Place" / "Bring here" put tokens. Drag it, or double-click the map to move it there.
   const [aim, setAim] = useState(null);
-  const aimDown = (e) => { if (fogTool) return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); setAim(at(e)); };
+  const aimDown = (e) => { if (busyTool) return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); setAim(at(e)); };
   const aimMove = (e) => { if (aim) setAim(at(e)); };
   const aimUp = () => { if (aim) onTarget(aim); setAim(null); };
   const aimToView = () => {
@@ -209,11 +223,24 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
         <button className="small" onClick={() => zoomBy(1.25)} title="Zoom in">+</button>
         <button className="small" onClick={aimToView} title="Move the crosshair to the middle of what you see">⌖ Here</button>
       </div>
-      <div ref={scroller} className={`battle-scroll ${fogTool ? 'painting' : ''}`}>
+      <div ref={scroller} className={`battle-scroll ${busyTool ? 'painting' : ''}`}>
         <div ref={board} className="battle-board" style={{ width, height }} onPointerDown={boardDown} onPointerMove={boardMove} onPointerUp={boardUp} onPointerCancel={boardUp}
-          onDoubleClick={(e) => { if (!fogTool) onTarget(at(e)); }}>
+          onDoubleClick={(e) => { if (!busyTool) onTarget(at(e)); }}>
           <img src={imageUrl(cid, map.id)} alt="" draggable={false} />
           {gridStyle && <div className="battle-layer" style={gridStyle} />}
+          <svg className="battle-layer" viewBox={`0 0 ${map.width} ${map.height}`} preserveAspectRatio="none">
+            {[...marks, ...(stroke ? [{ id: 'new', kind: 'line', points: stroke, color: pen.color, size: pen.size }] : [])].map((k) => {
+              const u = map.width / 300; // one "size" step in map pixels
+              const erasable = tool === 'erase' && k.id !== 'new' && (dm || k.mine);
+              const ev = erasable ? { style: { pointerEvents: k.kind === 'line' ? 'visibleStroke' : 'visible', cursor: 'pointer' }, onPointerDown: (e) => { e.stopPropagation(); onErase(k.id); } } : {};
+              const look = { opacity: k.dm_only ? 0.7 : 0.92, strokeDasharray: k.dm_only && k.kind === 'line' ? `${u * 3} ${u * 2}` : undefined };
+              return k.kind === 'line'
+                ? <polyline key={k.id} points={k.points.map(([x, y]) => `${x * map.width},${y * map.height}`).join(' ')} fill="none" stroke={k.color} strokeWidth={k.size * u}
+                  strokeLinecap="round" strokeLinejoin="round" {...look} {...ev} />
+                : <text key={k.id} x={k.x * map.width} y={k.y * map.height} fill={k.color} fontSize={k.size * u * 6} fontWeight="700" textAnchor="middle" dominantBaseline="middle"
+                  stroke="#000" strokeWidth={k.size * u * 0.9} paintOrder="stroke" style={{ fontFamily: 'var(--display)' }} {...look} {...ev}>{k.dm_only ? `👁 ${k.text}` : k.text}</text>;
+            })}
+          </svg>
           <canvas ref={canvas} className="battle-layer battle-fog" style={{ filter: solid ? 'blur(1px)' : 'blur(1.5px)' }} />
           {fogTool && <div className="battle-brush-hint" style={{ width: (brush * 2 * width) / map.fog_cols, height: (brush * 2 * width) / map.fog_cols }} />}
           {tokens.map((t) => {
@@ -222,17 +249,18 @@ function Board({ cid, map, tokens, dm, preview, tool, brush, canMove, selected, 
             const dimmed = dm && !preview && (t.hidden || t.in_fog);
             if (dm && preview && (t.hidden || t.in_fog)) return null; // exactly what players get
             return (
-              <div key={t.id} className={`token ${t.kind} ${selected === t.id ? 'selected' : ''} ${t.down ? 'down' : ''} ${dimmed ? 'veiled' : ''} ${canMove(t) && !fogTool ? 'movable' : ''}`}
+              <div key={t.id} className={`token ${t.kind} ${selected === t.id ? 'selected' : ''} ${drag?.id === t.id ? 'dragging' : ''} ${t.down ? 'down' : ''} ${dimmed ? 'veiled' : ''} ${canMove(t) && !busyTool ? 'movable' : ''}`}
                 style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%`, width: d, height: d, borderColor: t.kind === 'character' ? t.color : undefined, fontSize: Math.max(9, d * 0.3) }}
                 title={`${t.label}${dm && t.kind === 'monster' && t.hp_max ? ` · ${t.hp}/${t.hp_max} HP` : ''}${t.hidden ? ' · hidden from players' : t.in_fog ? ' · in fog (players cannot see it)' : ''}`}
                 onPointerDown={tokDown(t)} onPointerMove={tokMove} onPointerUp={tokUp} onPointerCancel={tokUp}>
                 {t.kind === 'character' && t.portrait ? <img src={`/api/characters/${t.character_id}/portrait`} alt="" draggable={false} /> : <span>{initials(t.label)}</span>}
                 {t.down && <i>💀</i>}
                 {dm && !preview && t.kind === 'monster' && t.hp_max > 0 && <b style={{ width: `${Math.max(0, Math.min(100, (t.hp / t.hp_max) * 100))}%` }} />}
+                <em className="token-name">{t.label}</em>
               </div>
             );
           })}
-          <div className={`crosshair ${fogTool ? 'off' : ''}`} style={{ left: `${cross.x * 100}%`, top: `${cross.y * 100}%` }}
+          <div className={`crosshair ${busyTool ? 'off' : ''}`} style={{ left: `${cross.x * 100}%`, top: `${cross.y * 100}%` }}
             title="Place / Bring here put tokens here. Drag me, or double-click the map." onPointerDown={aimDown} onPointerMove={aimMove} onPointerUp={aimUp} onPointerCancel={aimUp} />
         </div>
       </div>
@@ -252,6 +280,7 @@ export default function BattlePage() {
   const [newMap, setNewMap] = useState(false);
   const [localFog, setLocalFog] = useState(null); // fog being painted / saved: wins over polling
   const [target, setTarget] = useState({ x: 0.5, y: 0.5 }); // the crosshair (yours only)
+  const [pen, setPen] = useState({ color: '#ff5252', size: 2, dmOnly: false });
   const [run, , actErr] = useAction();
   const fogSave = useRef(Promise.resolve());
 
@@ -284,6 +313,15 @@ export default function BattlePage() {
     fogSave.current = fogSave.current.then(() => api.patch(B, { fog: f })).then(async () => { await reload(); setLocalFog((cur) => (cur === f ? null : cur)); })
       .catch((e) => run(() => Promise.reject(e)));
   };
+  const addMark = (mark) => run(async () => {
+    await api.post(`${B}/marks`, { ...mark, color: pen.color, size: mark.kind === 'text' ? Math.max(1, pen.size) : pen.size, dm_only: pen.dmOnly });
+    await reload();
+  });
+  const erase = (id) => run(async () => {
+    setState((st) => ({ ...st, marks: st.marks.filter((k) => k.id !== id) }));
+    await api.del(`${B}/marks/${id}`);
+    await reload();
+  });
   const patchMap = (body) => run(async () => { await api.patch(B, body); await reload(); });
 
   const sel = tokens.find((t) => t.id === selected);
@@ -314,23 +352,40 @@ export default function BattlePage() {
       {map && (
         <div className="battle-layout">
           <Board cid={cid} map={map} tokens={tokens} dm={dm} preview={preview} tool={tool} brush={brush} canMove={canMove}
-            selected={selected} onSelect={setSelected} onMove={move} onFog={saveFog} fog={fog} target={target} onTarget={setTarget} />
+            selected={selected} onSelect={setSelected} onMove={move} onFog={saveFog} fog={fog} target={target} onTarget={setTarget}
+            marks={state.marks || []} pen={pen} onMark={addMark} onErase={erase} />
 
           <div className="stack battle-side">
+            <div className="card stack" style={{ gap: 8 }}>
+              <div className="chips">
+                {[['move', '✋ Move'], ['draw', '✏️ Draw'], ['text', '🔤 Text'], ['erase', '🧽 Erase'], ...(dm ? [['reveal', '🔦 Reveal'], ['cover', '🌫 Cover']] : [])].map(([k, l]) => (
+                  <button key={k} className={`chip ${tool === k ? 'on' : ''}`} onClick={() => setTool(k)}>{l}</button>
+                ))}
+              </div>
+              {(tool === 'reveal' || tool === 'cover') && (
+                <label className="small">Brush size <input type="range" min={1} max={12} value={brush} onChange={(e) => setBrush(Number(e.target.value))} /></label>
+              )}
+              {(tool === 'draw' || tool === 'text') && (
+                <>
+                  <div className="row" style={{ gap: 6 }}>
+                    {['#ff5252', '#ffb020', '#ffe14d', '#4cd964', '#4f9dde', '#b388ff', '#ffffff', '#111111'].map((c) => (
+                      <button key={c} className={`swatch ${pen.color === c ? 'on' : ''}`} style={{ background: c }} title={c} onClick={() => setPen({ ...pen, color: c })} />
+                    ))}
+                  </div>
+                  <label className="small">{tool === 'text' ? 'Text size' : 'Pen size'} <input type="range" min={1} max={8} value={pen.size} onChange={(e) => setPen({ ...pen, size: Number(e.target.value) })} /></label>
+                  {dm && <label className="inline small"><input type="checkbox" checked={pen.dmOnly} onChange={(e) => setPen({ ...pen, dmOnly: e.target.checked })} /> DM only (players don't see it)</label>}
+                  <div className="muted small">{tool === 'draw' ? 'Drag on the map to draw.' : 'Click the map where the text should go.'} Drawings in the fog stay hidden from players.</div>
+                </>
+              )}
+              {tool === 'erase' && <div className="muted small">Click a drawing or text to erase it{dm ? '' : ' (your own)'}.</div>}
+              {dm && (state.marks || []).length > 0 && <button className="small danger" onClick={() => confirm('Erase all drawings and text on this map?') && run(async () => { await api.del(`${B}/marks/all`); await reload(); })}>Clear drawings</button>}
+            </div>
             {dm && (
               <div className="card stack" style={{ gap: 8 }}>
                 <div className="row between">
                   <strong>{map.name}</strong>
                   {map.active ? <span className="badge gold">Players see this</span> : <button className="small primary" onClick={() => patchMap({ active: true })}>Show to players</button>}
                 </div>
-                <div className="chips">
-                  {[['move', '✋ Move'], ['reveal', '🔦 Reveal'], ['cover', '🌫 Cover']].map(([k, l]) => (
-                    <button key={k} className={`chip ${tool === k ? 'on' : ''}`} onClick={() => setTool(k)}>{l}</button>
-                  ))}
-                </div>
-                {tool !== 'move' && (
-                  <label className="small">Brush size <input type="range" min={1} max={12} value={brush} onChange={(e) => setBrush(Number(e.target.value))} /></label>
-                )}
                 <div className="row">
                   <button className="small" onClick={() => confirm('Reveal the whole map to the players?') && saveFog('0'.repeat(fog.length), true)}>Reveal all</button>
                   <button className="small" onClick={() => saveFog('1'.repeat(fog.length), true)}>Cover all</button>
