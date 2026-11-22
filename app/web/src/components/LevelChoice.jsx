@@ -1,5 +1,5 @@
 import { ABILITIES, hpAverage, rollDie, mod, signed } from '../../../shared/rules.js';
-import { levelInfo, multiclassWarning, spellsFor, maxSpellLevel, applyLevel, optionCount } from '../lib/character.js';
+import { levelInfo, multiclassWarning, spellsFor, classSpellLevel, applyLevel, optionCount } from '../lib/character.js';
 import SpellPicker from './SpellPicker.jsx';
 import { OptionCards, FeatPicker } from './Choices.jsx';
 
@@ -20,7 +20,8 @@ export default function LevelChoice({ srd, data, choice, onChange }) {
   const subFeats = info.subclassFeatures.length ? info.subclassFeatures : info.def.subclasses.find((x) => x.index === choice.subclass)?.levels?.[info.level] || [];
   const warn = multiclassWarning(srd, data, choice.class);
   const after = applyLevel(srd, data, { ...choice, spells: [] });
-  const maxLvl = maxSpellLevel(after);
+  // This class's own spell level, not the combined multiclass slots (PHB p.164).
+  const maxLvl = classSpellLevel(srd, choice.class, info.level);
   const known = data.spells.map((s) => s.name);
   const asiTotal = Object.values(choice.asi?.plus || {}).reduce((s, n) => s + Number(n || 0), 0);
   const hpVal = choice.hp ?? hpAverage(info.def.hit_die);

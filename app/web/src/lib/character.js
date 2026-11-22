@@ -23,6 +23,18 @@ export function maxSpellLevel(data) {
   return Math.max(max, s.pact?.level || 0);
 }
 
+/**
+ * Highest spell level one class can learn/prepare at its own class level. Multiclassing (PHB p.164): your slots
+ * come from all classes combined, but each class picks spells as if single-classed at its own level, so a
+ * 1st-level cleric / 1st-level wizard learns only 1st-level spells in each class.
+ */
+export function classSpellLevel(srd, classIdx, classLevel) {
+  const slots = findClass(srd, classIdx)?.levels?.[classLevel]?.slots || [];
+  let max = 0;
+  slots.forEach((n, i) => { if (n > 0) max = i + 1; });
+  return max;
+}
+
 /** Merge freshly suggested class resources into existing ones, keeping usage and custom entries. */
 function mergeResources(d, srd) {
   const fresh = suggestedResources(d, srd);

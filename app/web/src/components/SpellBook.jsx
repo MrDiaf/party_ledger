@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Modal } from './ui.jsx';
 import ListEditor from './ListEditor.jsx';
 import { ABILITY_NAMES, signed, totalLevel, mod } from '../../../shared/rules.js';
-import { maxSpellLevel } from '../lib/character.js';
+import { maxSpellLevel, classSpellLevel } from '../lib/character.js';
 
 export const SCHOOL = {
   Abjuration: { icon: '🛡️', color: '#4f8fd6' }, Conjuration: { icon: '🌀', color: '#d6a84f' }, Divination: { icon: '👁️', color: '#5fc4c4' },
@@ -141,7 +141,9 @@ export function SpellLibrary({ srd, data, onAdd, onClose }) {
   const [custom, setCustom] = useState(''); // a typed spell name: "Add" takes it too (phones rarely press Enter)
   const have = new Set(data.spells.map((s) => s.name.toLowerCase()));
   const toAdd = [...picked, ...(custom.trim() && !picked.includes(custom.trim()) ? [custom.trim()] : [])];
-  const cap = maxSpellLevel(data);
+  // Spells from one of your classes are capped by that class's own level; "Every class" uses your slots.
+  const mineCls = data.classes.find((c) => c.index === cls);
+  const cap = mineCls ? classSpellLevel(srd, cls, mineCls.level) : maxSpellLevel(data);
   // your patron's expanded spells count as your class's list
   const expanded = new Set(data.classes.flatMap((c) => {
     const sub = srd.classes.find((k) => k.index === c.index)?.subclasses.find((x) => x.index === c.subclass);
@@ -160,7 +162,7 @@ export function SpellLibrary({ srd, data, onAdd, onClose }) {
           <select value={school} style={{ width: 'auto' }} onChange={(e) => setSchool(e.target.value)}>
             <option value="all">Every school</option>{Object.keys(SCHOOL).map((k) => <option key={k} value={k}>{SCHOOL[k].icon} {k}</option>)}
           </select>
-          <span className="muted small">{cap ? `Your slots reach level ${cap}.` : ''} {srd.phb_spells ? `${srd.phb_spells} PHB spells loaded from your book.` : ''}</span>
+          <span className="muted small">{mineCls ? `As a level ${mineCls.level} ${mineCls.name} you can learn spells up to level ${cap}.` : cap ? `Your slots reach level ${cap}.` : ''} {srd.phb_spells ? `${srd.phb_spells} PHB spells loaded from your book.` : ''}</span>
         </div>
         <Filters level={level} setLevel={setLevel} levels={levels} q={q} setQ={setQ} />
         <div className="spell-grid">

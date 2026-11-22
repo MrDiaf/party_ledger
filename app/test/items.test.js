@@ -173,3 +173,17 @@ test('Hexblade patron: features, expanded spells and its curse as a resource', a
   assert.deepEqual(res(1), ["Hexblade's Curse"]);
   assert.deepEqual(res(6), ["Hexblade's Curse", 'Accursed Specter']);
 });
+
+test('multiclass: each class learns spells by its own level, not the combined slots', async () => {
+  const { classSpellLevel, applyLevel, maxSpellLevel } = await import('../web/src/lib/character.js');
+  // Wizard 3 + Cleric 1: combined slots reach 2nd level, but the cleric side only 1st.
+  let d = buildLevelOne(srd, { class: 'wizard', background: 'sage' });
+  d = applyLevel(srd, d, { class: 'wizard', spells: [] });
+  d = applyLevel(srd, d, { class: 'wizard', subclass: 'evocation', spells: [] });
+  d = applyLevel(srd, d, { class: 'cleric', subclass: 'life', spells: [] });
+  assert.equal(maxSpellLevel(d), 2, 'slots: caster level 4');
+  assert.equal(classSpellLevel(srd, 'cleric', 1), 1);
+  assert.equal(classSpellLevel(srd, 'wizard', 3), 2);
+  assert.equal(classSpellLevel(srd, 'paladin', 1), 0);
+  assert.equal(classSpellLevel(srd, 'warlock', 3), 2, 'pact slots count');
+});
