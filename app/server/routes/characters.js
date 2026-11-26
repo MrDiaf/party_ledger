@@ -3,7 +3,7 @@
 import { Router } from 'express';
 import { tx } from '../db.js';
 import { HttpError, h, str, requireUser, membership } from '../core.js';
-import { normalizeCharacter, applyAction, diffSummary } from '../../shared/rules.js';
+import { normalizeCharacter, applyAction, diffSummary, redactStory, protectStory } from '../../shared/rules.js';
 
 export const VERSION_KINDS = ['create', 'import', 'autosave', 'manual', 'levelup', 'revert', 'resource', 'ai'];
 const COALESCE_MS = 2 * 60 * 1000;
@@ -19,12 +19,18 @@ function access(db, user, ch) {
   return null;
 }
 
+/** Who is looking, for story privacy: the owner, the party's DM, or another party member. */
+function viewerOf(db, user, ch) {
+  if (ch.user_id === user.id) return 'owner';
+  return ch.campaign_id && membership(db, user, ch.campaign_id)?.role === 'dm' ? 'dm' : 'party';
+}
+
 function load(db, user, id, need = 'view') {
   const ch = db.prepare('SELECT * FROM characters WHERE id = ?').get(Number(id));
   if (!ch) throw new HttpError(404, 'Character not found');
   const a = access(db, user, ch);
   if (!a || (need === 'edit' && a !== 'edit')) throw new HttpError(403, need === 'edit' ? 'You cannot edit this character' : 'You cannot view this character');
-  return { ...ch, data: normalizeCharacter(JSON.parse(ch.data)), can_edit: a === 'edit' };
+  return { ...ch, data: normalizeCharacter(JSON.parse(ch.data)), can_edit: a === 'edit', viewer: viewerOf(db, user, ch) };
 }
 
 function encode(data) {
@@ -56,7 +62,8 @@ export function listCharacters(db, user, campaignId, { archived = false } = {}) 
 
 export function getCharacter(db, user, id) {
   const ch = load(db, user, id);
-  return { id: ch.id, name: ch.name, user_id: ch.user_id, campaign_id: ch.campaign_id, data: ch.data, head_version: ch.head_version, can_edit: ch.can_edit, updated_at: ch.updated_at, archived_at: ch.archived_at };
+  const owner = db.prepare('SELECT display_name FROM users WHERE id = ?').get(ch.user_id)?.display_name;
+  return { id: ch.id, name: ch.name, user_id: ch.user_id, owner, campaign_id: ch.campaign_id, data: redactStory(ch.data, ch.viewer), head_version: ch.head_version, can_edit: ch.can_edit, updated_at: ch.updated_at, archived_at: ch.archived_at };
 }
 
 export function createCharacter(db, user, data, { kind = 'create', campaignId = null, message } = {}) {
@@ -80,7 +87,8 @@ export function createCharacter(db, user, data, { kind = 'create', campaignId = 
 export function commitCharacter(db, user, id, data, kind = 'autosave', message = '') {
   if (!VERSION_KINDS.includes(kind)) throw new HttpError(400, 'Bad version kind');
   const ch = load(db, user, id, 'edit');
-  const next = normalizeCharacter(data);
+  // A DM (or the AI acting for one) never sees hidden story sections, so their saves must not overwrite them.
+  const next = normalizeCharacter(protectStory(ch.data, data, ch.viewer));
   const json = encode(next);
   if (json === JSON.stringify(ch.data) && kind !== 'manual') return { version: ch.head_version, unchanged: true };
   return tx(db, () => {
@@ -107,7 +115,7 @@ export function characterAction(db, user, id, action, kind = 'resource') {
   let result;
   try { result = applyAction(ch.data, action || {}); } catch (e) { throw new HttpError(400, e.message); }
   const { version } = commitCharacter(db, user, id, result.data, kind, result.message);
-  return { message: result.message, version, data: result.data };
+  return { message: result.message, version, data: redactStory(result.data, ch.viewer) };
 }
 
 export function history(db, user, id) {
@@ -119,10 +127,12 @@ export function history(db, user, id) {
 }
 
 export function getVersion(db, user, id, versionId) {
-  load(db, user, id);
+  const ch = load(db, user, id);
   const v = db.prepare('SELECT * FROM character_versions WHERE id = ? AND character_id = ?').get(Number(versionId), Number(id));
   if (!v) throw new HttpError(404, 'Version not found');
-  return { ...v, data: normalizeCharacter(JSON.parse(v.data)) };
+  // Old versions follow today's privacy choices (so making something secret also hides it in the history).
+  const old = normalizeCharacter(JSON.parse(v.data));
+  return { ...v, data: redactStory({ ...old, story_privacy: ch.data.story_privacy }, ch.viewer) };
 }
 
 export function revert(db, user, id, versionId) {

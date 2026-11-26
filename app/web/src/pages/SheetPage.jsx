@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, loadRules, resizeImage } from '../api.js';
 import { Modal, ErrorBox, ListInput, useAction, useApp, useLoad } from '../components/ui.jsx';
-import { ABILITIES, ABILITY_NAMES, SKILLS, derived as derive, signed, normalizeCharacter, suggestedSlots, suggestedResources } from '../../../shared/rules.js';
+import { ABILITIES, ABILITY_NAMES, SKILLS, derived as derive, signed, normalizeCharacter, suggestedSlots, suggestedResources, STORY_FIELDS, storyPrivacy } from '../../../shared/rules.js';
 import { applyLevel, suggestedAc, syncSubclasses } from '../lib/character.js';
 import { armorClass, stealthDisadvantage } from '../../../shared/items.js';
 import PlayTab from '../components/PlayTab.jsx';
@@ -320,16 +320,34 @@ export default function SheetPage() {
       {tab === 'inventory' && <InventoryTab data={data} edit={edit} ro={ro} srd={srd} />}
       {tab === 'story' && (
         <div className="stack">
-          <div className="card grid two">
-            {[['traits', 'Personality traits'], ['ideals', 'Ideals'], ['bonds', 'Bonds'], ['flaws', 'Flaws']].map(([k, l]) => (
-              <div key={k}><label>{l}</label><textarea rows={3} disabled={ro} value={data.personality[k]} onChange={(e) => edit((d) => ({ ...d, personality: { ...d.personality, [k]: e.target.value } }))} /></div>
-            ))}
-          </div>
-          <div className="card stack">
-            {[['appearance', 'Appearance', 3], ['backstory', 'Backstory', 10], ['allies', 'Allies & organisations', 3], ['notes', 'Personal notes', 6]].map(([k, l, r]) => (
-              <div key={k}><label>{l}</label><textarea rows={r} disabled={ro} value={data[k]} onChange={setField(k)} /></div>
-            ))}
-          </div>
+          {isOwner && <div className="muted small">Choose who can read each part of your story: 👥 the whole party, 🔒 only you and the DM, or 🤫 only you.</div>}
+          {[STORY_FIELDS.filter(([, , inP]) => inP), STORY_FIELDS.filter(([, , inP]) => !inP)].map((group, gi) => (
+            <div key={gi} className={`card ${gi === 0 ? 'grid two' : 'stack'}`}>
+              {group.map(([k, l, inP]) => {
+                const level = storyPrivacy(data, k);
+                const hidden = (data.hidden_story || []).includes(k);
+                const value = inP ? data.personality[k] : data[k];
+                const rows = { backstory: 10, notes: 6 }[k] || 3;
+                return (
+                  <div key={k}>
+                    <div className="row between" style={{ marginBottom: 3 }}>
+                      <label style={{ margin: 0 }}>{l}</label>
+                      {isOwner ? (
+                        <select className="privacy" value={level} title="Who can read this"
+                          onChange={(e) => edit((d) => ({ ...d, story_privacy: { ...(d.story_privacy || {}), [k]: e.target.value } }))}>
+                          <option value="party">👥 Party</option><option value="private">🔒 Me & DM</option><option value="secret">🤫 Only me</option>
+                        </select>
+                      ) : !hidden && level !== 'party' && <span className="badge" title="The player keeps this between you and them">🔒 You & the player</span>}
+                    </div>
+                    {hidden
+                      ? <div className="story-hidden">🔒 {ch.owner || 'The player'} keeps this private.</div>
+                      : <textarea rows={rows} disabled={ro} value={value}
+                        onChange={(e) => (inP ? edit((d) => ({ ...d, personality: { ...d.personality, [k]: e.target.value } })) : setField(k)(e))} />}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
           {data.level_log.length > 0 && <div className="card"><h3>Level log</h3>{data.level_log.map((l, i) => <div key={i} className="small">Level {l.level}: {l.class} · +{l.hp} HP{l.note ? ` · ${l.note}` : ''}</div>)}</div>}
           {isOwner && (
             <div className="row end">

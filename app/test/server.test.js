@@ -363,6 +363,41 @@ test('battle map: players move any party character, monsters in fog or hidden ne
   await alice.del(`${B}/maps/${map2}`);
 });
 
+test('story privacy: party / private (owner + DM) / secret (owner only), never overwritten by others', async () => {
+  // bob owns charId; alice is the party DM; a third member sees only what is shared with the party.
+  const carol = client();
+  await carol.post('/api/auth/register', { username: 'carol', password: 'c' });
+  const code = (await alice.get(`/api/campaigns/${partyId}`)).body.invite_code;
+  await carol.post('/api/campaigns/join', { code });
+  const ch = (await bob.get(`/api/characters/${charId}`)).body.data;
+  await bob.put(`/api/characters/${charId}`, { kind: 'manual', data: { ...ch,
+    appearance: 'Tall, scarred', backstory: 'Raised by wolves', notes: 'Owes the guild 500 gp', personality: { ...ch.personality, flaws: 'Greedy' },
+    story_privacy: { notes: 'secret' } } });
+  const forCarol = (await carol.get(`/api/characters/${charId}`)).body;
+  assert.equal(forCarol.data.appearance, 'Tall, scarred', 'appearance is shared by default');
+  assert.equal(forCarol.data.backstory, '');
+  assert.equal(forCarol.data.personality.flaws, '');
+  assert.deepEqual(forCarol.data.hidden_story.sort(), ['allies', 'backstory', 'bonds', 'flaws', 'ideals', 'notes']);
+  assert.equal(forCarol.owner, 'bob');
+  const forDm = (await alice.get(`/api/characters/${charId}`)).body.data;
+  assert.equal(forDm.backstory, 'Raised by wolves', 'the DM reads private sections');
+  assert.equal(forDm.notes, '', 'but not secret ones');
+  // Old versions are redacted the same way.
+  const hist = (await carol.get(`/api/characters/${charId}/history`)).body;
+  const old = (await carol.get(`/api/characters/${charId}/versions/${hist[0].id}`)).body.data;
+  assert.equal(old.backstory, '');
+  // The DM saving the sheet (with hidden parts blank) keeps them, and cannot change the privacy.
+  await alice.put(`/api/characters/${charId}`, { kind: 'manual', data: { ...forDm, appearance: 'Tall, scarred, one eye', story_privacy: { notes: 'party', backstory: 'party' } } });
+  const mine = (await bob.get(`/api/characters/${charId}`)).body.data;
+  assert.equal(mine.notes, 'Owes the guild 500 gp');
+  assert.equal(mine.appearance, 'Tall, scarred, one eye');
+  assert.deepEqual(mine.story_privacy, { notes: 'secret' });
+  assert.equal(mine.hidden_story, undefined);
+  // The owner shares the backstory with the party.
+  await bob.put(`/api/characters/${charId}`, { kind: 'manual', data: { ...mine, story_privacy: { notes: 'secret', backstory: 'party' } } });
+  assert.equal((await carol.get(`/api/characters/${charId}`)).body.data.backstory, 'Raised by wolves');
+});
+
 test('resource actions go through rules and land in history', async () => {
   let r = await bob.post(`/api/characters/${charId}/action`, { type: 'temp_hp', amount: 5 });
   r = await bob.post(`/api/characters/${charId}/action`, { type: 'damage', amount: 8 });

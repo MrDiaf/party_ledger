@@ -387,6 +387,45 @@ export function applyAction(input, a) {
 }
 
 /** Short human summary of what changed between two character snapshots (for history). */
+// ---------- story privacy ----------
+/** Story sections: [key, label, lives in data.personality?]. */
+export const STORY_FIELDS = [
+  ['appearance', 'Appearance', false], ['traits', 'Personality traits', true], ['ideals', 'Ideals', true], ['bonds', 'Bonds', true],
+  ['flaws', 'Flaws', true], ['backstory', 'Backstory', false], ['allies', 'Allies & organisations', false], ['notes', 'Personal notes', false],
+];
+/** party = everyone in the party · private = owner and DM · secret = owner only. What people see at a glance is shared by default. */
+export const STORY_DEFAULT = { appearance: 'party', traits: 'party', ideals: 'private', bonds: 'private', flaws: 'private', backstory: 'private', allies: 'private', notes: 'private' };
+export const storyPrivacy = (data, k) => data?.story_privacy?.[k] || STORY_DEFAULT[k];
+/** Can this viewer ('owner' | 'dm' | 'party') read story section `k`? */
+export const canSeeStory = (data, k, viewer) => viewer === 'owner' || (viewer === 'dm' ? storyPrivacy(data, k) !== 'secret' : storyPrivacy(data, k) === 'party');
+
+/** A copy of the character with the story sections this viewer may not read blanked out (listed in `hidden_story`). */
+export function redactStory(data, viewer) {
+  if (viewer === 'owner') return data;
+  const out = { ...data, personality: { ...(data.personality || {}) } };
+  const hidden = [];
+  for (const [k, , inP] of STORY_FIELDS) {
+    if (canSeeStory(data, k, viewer)) continue;
+    if (inP) out.personality[k] = ''; else out[k] = '';
+    hidden.push(k);
+  }
+  out.hidden_story = hidden;
+  return out;
+}
+
+/** When someone other than the owner saves: keep what they could not see, and the owner's privacy choices. */
+export function protectStory(stored, incoming, viewer) {
+  const out = { ...incoming, personality: { ...(incoming.personality || {}) } };
+  delete out.hidden_story;
+  if (viewer === 'owner') return out;
+  for (const [k, , inP] of STORY_FIELDS) {
+    if (canSeeStory(stored, k, viewer)) continue;
+    if (inP) out.personality[k] = stored.personality?.[k] ?? ''; else out[k] = stored[k] ?? '';
+  }
+  out.story_privacy = stored.story_privacy;
+  return out;
+}
+
 export function diffSummary(a, b) {
   if (!a) return 'Created';
   const changed = [];

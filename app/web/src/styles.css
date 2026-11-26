@@ -476,3 +476,5 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .token:hover, .token.dragging { z-index: 5; }
 .swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
 .swatch.on { outline: 2px solid var(--gold); outline-offset: 2px; }
+select.privacy { width: auto; padding: 1px 6px; font-size: 12px; }
+.story-hidden { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
